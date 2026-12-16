@@ -59,9 +59,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Kuota bimbingan Anda pada tahun akademik ini sudah penuh.');
             }
 
-            // Update status -> Trigger trg_kurangi_kuota_approve otomatis menambah kuota_terpakai + 1
+            // Update status pengajuan menjadi Disetujui
             $upd = $pdo->prepare("UPDATE pengajuan_pembimbing SET status_pengajuan = 'Disetujui' WHERE id_pengajuan = :id");
             $upd->execute([':id' => $idPengajuan]);
+
+            // Tambah kuota_terpakai + 1 (pengganti trigger trg_kurangi_kuota_approve)
+            $updKuota = $pdo->prepare("
+                INSERT INTO kuota_bimbingan_dosen (nidn, id_ta, kuota_maksimal, kuota_terpakai)
+                VALUES (:nidn, :id_ta, 3, 1)
+                ON DUPLICATE KEY UPDATE kuota_terpakai = kuota_terpakai + 1
+            ");
+            $updKuota->execute([':nidn' => $nidn, ':id_ta' => (int)$row['id_ta']]);
 
             // Update status tim menjadi Bimbingan
             $updTim = $pdo->prepare("UPDATE tim_lomba SET status_tim = 'Bimbingan' WHERE id_tim = :id_tim AND status_tim = 'Pendaftaran'");

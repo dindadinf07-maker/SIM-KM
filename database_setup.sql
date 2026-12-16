@@ -1,64 +1,10 @@
 -- ============================================================================
 -- SIM-KM (Sistem Informasi dan Manajemen Kompetisi Mahasiswa)
 -- Program Studi Pendidikan Ilmu Komputer - Universitas Pendidikan Indonesia
--- Fase 1: Database Setup (Schema, User, Triggers, Views, & Seed Data)
+-- Database Setup (InfinityFree Compatible - Tanpa Trigger & View)
 -- ============================================================================
---
--- INFORMASI KONEKSI DATABASE APLIKASI:
---   Database : sim_kompetisi
---   Host     : localhost
---   Username : sim_kompetisi_user
---   Password : SimKompetisi2026!
---
--- ============================================================================
--- DAFTAR AKUN LOGIN DUMMY (Password semua akun: password123)
--- Hash Bcrypt: $2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS
--- ----------------------------------------------------------------------------
--- [ROLE: ADMIN PRODI] (Login via username atau email)
---   1. Username: admin_pilkom   | Email: admin.pilkom@upi.edu       | Password: password123
---   2. Username: operator_simkm | Email: operator.simkm@upi.edu     | Password: password123
---   3. Username: staff_kemhs    | Email: staff.kemhs@upi.edu        | Password: password123
---   4. Username: kaprodi_pilkom | Email: kaprodi.pilkom@upi.edu     | Password: password123
---   5. Username: bendahara_prodi| Email: bendahara.pilkom@upi.edu   | Password: password123
---
--- [ROLE: DOSEN] (Login via email)
---   1. NIDN: 0412058801 | Email: budi.santoso@upi.edu    (Aktif, Kuota 1/3) | Password: password123
---   2. NIDN: 0418099002 | Email: sari.wahyuni@upi.edu    (Aktif, Kuota 3/3 PENUH) | Password: password123
---   3. NIDN: 0423118503 | Email: hendra.wijaya@upi.edu   (Aktif, Kuota 1/3) | Password: password123
---   4. NIDN: 0405078904 | Email: dewi.lestari@upi.edu    (Aktif, Kuota 0/3) | Password: password123
---   5. NIDN: 0414039205 | Email: rian.pratama@upi.edu    (Aktif, Kuota 0/3) | Password: password123
---   6. NIDN: 0429088706 | Email: mega.kusuma@upi.edu     (Aktif, Kuota 0/3) | Password: password123
---   7. NIDN: 0409129107 | Email: fajar.nugroho@upi.edu   (Aktif, Kuota 0/3) | Password: password123
---   8. NIDN: 0417068408 | Email: ratna.permata@upi.edu   (Nonaktif/Cuti)    | Password: password123
---
--- [ROLE: MAHASISWA] (Login via email)
---   1. NIM: 2201001 | Email: ahmad.fauzi@upi.edu     (Prodi: PIK, 2022) | Password: password123
---   2. NIM: 2201002 | Email: nadia.putri@upi.edu     (Prodi: PIK, 2022) | Password: password123
---   3. NIM: 2301003 | Email: rizky.ramadhan@upi.edu  (Prodi: PIK, 2023) | Password: password123
---   4. NIM: 2301004 | Email: aulia.rahma@upi.edu     (Prodi: PIK, 2023) | Password: password123
---   5. NIM: 2401005 | Email: dimas.saputra@upi.edu   (Prodi: PIK, 2024) | Password: password123
---   6. NIM: 2202001 | Email: farhan.hakim@upi.edu    (Prodi: IK, 2022)  | Password: password123
---   (Lihat tabel mahasiswa di bagian seed data untuk 14 akun mahasiswa lainnya)
--- ============================================================================
-
--- 1. Pembuatan Database & User MySQL Khusus Aplikasi
-CREATE DATABASE IF NOT EXISTS `sim_kompetisi`
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE `sim_kompetisi`;
-
-CREATE USER IF NOT EXISTS 'sim_kompetisi_user'@'localhost' IDENTIFIED BY 'SimKompetisi2026!';
-GRANT ALL PRIVILEGES ON `sim_kompetisi`.* TO 'sim_kompetisi_user'@'localhost';
-FLUSH PRIVILEGES;
 
 SET FOREIGN_KEY_CHECKS = 0;
-
--- Bersihkan objek lama agar skrip idempoten saat dijalankan ulang
-DROP VIEW IF EXISTS `v_rekomendasi_dosen`;
-DROP VIEW IF EXISTS `v_track_record_lomba`;
-DROP TRIGGER IF EXISTS `trg_kurangi_kuota_approve`;
-DROP TRIGGER IF EXISTS `trg_kembalikan_kuota_selesai`;
 
 DROP TABLE IF EXISTS `relevansi_lomba_kbk`;
 DROP TABLE IF EXISTS `kategori_info_lomba`;
@@ -94,7 +40,7 @@ DROP TABLE IF EXISTS `mahasiswa`;
 DROP TABLE IF EXISTS `prodi`;
 
 -- ============================================================================
--- 2. DEFINISI 32 TABEL (Sesuai sim_kompetisi_clean.sql + kolom password)
+-- 2. DEFINISI 32 TABEL
 -- ============================================================================
 
 CREATE TABLE `prodi` (
@@ -456,158 +402,9 @@ CREATE TABLE `relevansi_lomba_kbk` (
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================================
--- 3. TRIGGERS (Pengelolaan Kuota Otomatis Dosen Pembimbing)
--- ============================================================================
-DELIMITER $$
-
--- Trigger 1: Saat pengajuan disetujui -> kuota_terpakai bertambah +1
-CREATE TRIGGER `trg_kurangi_kuota_approve`
-AFTER UPDATE ON `pengajuan_pembimbing`
-FOR EACH ROW
-BEGIN
-    DECLARE v_id_ta INT DEFAULT NULL;
-    DECLARE v_ada INT DEFAULT 0;
-
-    IF OLD.status_pengajuan <> 'Disetujui' AND NEW.status_pengajuan = 'Disetujui' THEN
-        SELECT id_ta INTO v_id_ta
-        FROM tim_lomba
-        WHERE id_tim = NEW.id_tim
-        LIMIT 1;
-
-        IF v_id_ta IS NOT NULL THEN
-            SELECT COUNT(*) INTO v_ada
-            FROM kuota_bimbingan_dosen
-            WHERE nidn = NEW.nidn AND id_ta = v_id_ta;
-
-            IF v_ada > 0 THEN
-                UPDATE kuota_bimbingan_dosen
-                SET kuota_terpakai = kuota_terpakai + 1
-                WHERE nidn = NEW.nidn AND id_ta = v_id_ta;
-            ELSE
-                INSERT INTO kuota_bimbingan_dosen (nidn, id_ta, kuota_maksimal, kuota_terpakai)
-                VALUES (NEW.nidn, v_id_ta, 3, 1);
-            END IF;
-        END IF;
-    END IF;
-END$$
-
--- Trigger 2: Saat laporan hasil lomba disubmit -> kuota_terpakai berkurang -1 & status tim Selesai
-CREATE TRIGGER `trg_kembalikan_kuota_selesai`
-AFTER INSERT ON `laporan_hasil_lomba`
-FOR EACH ROW
-BEGIN
-    DECLARE v_id_ta INT DEFAULT NULL;
-    DECLARE v_nidn VARCHAR(20) DEFAULT NULL;
-
-    SELECT id_ta INTO v_id_ta
-    FROM tim_lomba
-    WHERE id_tim = NEW.id_tim
-    LIMIT 1;
-
-    SELECT nidn INTO v_nidn
-    FROM pengajuan_pembimbing
-    WHERE id_tim = NEW.id_tim
-      AND status_pengajuan = 'Disetujui'
-    ORDER BY id_pengajuan DESC
-    LIMIT 1;
-
-    IF v_id_ta IS NOT NULL AND v_nidn IS NOT NULL THEN
-        UPDATE kuota_bimbingan_dosen
-        SET kuota_terpakai = GREATEST(kuota_terpakai - 1, 0)
-        WHERE nidn = v_nidn AND id_ta = v_id_ta;
-    END IF;
-
-    UPDATE tim_lomba
-    SET status_tim = 'Selesai'
-    WHERE id_tim = NEW.id_tim AND status_tim <> 'Selesai';
-END$$
-
-DELIMITER ;
-
--- ============================================================================
--- 4. VIEWS (v_rekomendasi_dosen & v_track_record_lomba)
+-- 5. SEED DATA MASTER
 -- ============================================================================
 
--- View 1: Kandidat Dosen Pembimbing Aktif dengan Sisa Kuota > 0 & Rekam Jejak
-CREATE VIEW `v_rekomendasi_dosen` AS
-SELECT
-    d.nidn,
-    d.nip,
-    d.gelar_depan,
-    d.nama_lengkap,
-    d.gelar_belakang,
-    CONCAT_WS(' ', NULLIF(d.gelar_depan, ''), d.nama_lengkap, NULLIF(d.gelar_belakang, '')) AS nama_dosen_lengkap,
-    d.email,
-    d.status_aktif,
-    ta.id_ta,
-    ta.tahun_ajaran,
-    ta.semester,
-    COALESCE(k.kuota_maksimal, 3) AS kuota_maksimal,
-    COALESCE(k.kuota_terpakai, 0) AS kuota_terpakai,
-    (COALESCE(k.kuota_maksimal, 3) - COALESCE(k.kuota_terpakai, 0)) AS sisa_kuota,
-    (SELECT COUNT(*) FROM riwayat_penelitian rp WHERE rp.nidn = d.nidn) AS jumlah_penelitian,
-    (SELECT COUNT(*) FROM riwayat_pengabdian rpg WHERE rpg.nidn = d.nidn) AS jumlah_pengabdian,
-    (SELECT COUNT(*) FROM riwayat_bimbingan_lampau rbl WHERE rbl.nidn = d.nidn) AS jumlah_bimbingan_lampau,
-    (
-        (SELECT COUNT(*) FROM riwayat_penelitian rp WHERE rp.nidn = d.nidn) * 10 +
-        (SELECT COUNT(*) FROM riwayat_pengabdian rpg WHERE rpg.nidn = d.nidn) * 8 +
-        (SELECT COUNT(*) FROM riwayat_bimbingan_lampau rbl WHERE rbl.nidn = d.nidn) * 15
-    ) AS skor_rekam_jejak,
-    (
-        SELECT GROUP_CONCAT(DISTINCT CONCAT(bk.nama_kbk, ' (', kd.tingkat_fokus, ')') SEPARATOR '; ')
-        FROM keahlian_dosen kd
-        INNER JOIN bidang_keahlian_kbk bk ON bk.id_kbk = kd.id_kbk
-        WHERE kd.nidn = d.nidn
-    ) AS daftar_keahlian_kbk
-FROM dosen d
-INNER JOIN tahun_akademik ta ON ta.status_aktif = 1
-LEFT JOIN kuota_bimbingan_dosen k ON k.nidn = d.nidn AND k.id_ta = ta.id_ta
-WHERE d.status_aktif = 1
-  AND (COALESCE(k.kuota_maksimal, 3) - COALESCE(k.kuota_terpakai, 0)) > 0;
-
--- View 2: Track Record Lomba Terpopuler & Paling Sering Dimenangkan
-CREATE VIEW `v_track_record_lomba` AS
-SELECT
-    il.id_lomba,
-    il.nama_lomba,
-    il.penyelenggara,
-    tl.id_tingkat,
-    tl.nama_tingkat,
-    tl.bobot_poin_dasar,
-    il.sumber_info,
-    il.estimasi_poin_siak,
-    il.tanggal_mulai,
-    il.tanggal_selesai,
-    COUNT(DISTINCT t.id_tim) AS jumlah_tim_mendaftar,
-    COUNT(DISTINCT lhl.id_laporan) AS jumlah_laporan_selesai,
-    COALESCE(SUM(CASE WHEN lhl.status_menang = 1 THEN 1 ELSE 0 END), 0) AS jumlah_kemenangan,
-    ROUND(
-        COALESCE(SUM(CASE WHEN lhl.status_menang = 1 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(DISTINCT t.id_tim), 0), 0),
-        2
-    ) AS persentase_kemenangan
-FROM info_lomba il
-INNER JOIN tingkat_lomba tl ON tl.id_tingkat = il.id_tingkat
-LEFT JOIN tim_lomba t ON t.id_lomba = il.id_lomba
-LEFT JOIN laporan_hasil_lomba lhl ON lhl.id_tim = t.id_tim
-GROUP BY
-    il.id_lomba,
-    il.nama_lomba,
-    il.penyelenggara,
-    tl.id_tingkat,
-    tl.nama_tingkat,
-    tl.bobot_poin_dasar,
-    il.sumber_info,
-    il.estimasi_poin_siak,
-    il.tanggal_mulai,
-    il.tanggal_selesai;
-
--- ============================================================================
--- 5. SEED DATA MASTER (>= 5 baris per tabel master)
--- Password ter-hash untuk semua akun ('password123'):
--- $2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS
--- ============================================================================
-
--- 5.1 Prodi (6 baris, PIK sebagai prodi utama)
 INSERT INTO `prodi` (`kode_prodi`, `nama_prodi`, `fakultas`, `jenjang`) VALUES
 ('PIK',  'Pendidikan Ilmu Komputer', 'FPMIPA', 'S1'),
 ('IK',   'Ilmu Komputer',            'FPMIPA', 'S1'),
@@ -616,7 +413,6 @@ INSERT INTO `prodi` (`kode_prodi`, `nama_prodi`, `fakultas`, `jenjang`) VALUES
 ('RPL',  'Rekayasa Perangkat Lunak', 'FPTK',   'S1'),
 ('TEKOM','Teknik Komputer',          'FPTK',   'S1');
 
--- 5.2 Admin Prodi (5 baris)
 INSERT INTO `admin_prodi` (`id_admin`, `nama_admin`, `username`, `email`, `password`, `jabatan`) VALUES
 (1, 'Rizky Pratama, S.Kom.',     'admin_pilkom',    'admin.pilkom@upi.edu',     '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', 'Admin Prodi Pendidikan Ilmu Komputer'),
 (2, 'Siti Nurhaliza, M.Kom.',    'operator_simkm',  'operator.simkm@upi.edu',   '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', 'Operator Kemahasiswaan FPMIPA'),
@@ -624,7 +420,6 @@ INSERT INTO `admin_prodi` (`id_admin`, `nama_admin`, `username`, `email`, `passw
 (4, 'Dr. Wahyudin, M.T.',        'kaprodi_pilkom',  'kaprodi.pilkom@upi.edu',   '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', 'Ketua Prodi Pendidikan Ilmu Komputer'),
 (5, 'Lina Marlina, S.E.',        'bendahara_prodi', 'bendahara.pilkom@upi.edu', '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', 'Verifikator Keuangan & Apresiasi');
 
--- 5.3 Tahun Akademik (5 baris; id_ta = 5 aktif)
 INSERT INTO `tahun_akademik` (`id_ta`, `tahun_ajaran`, `semester`, `status_aktif`) VALUES
 (1, '2024/2025', 'Ganjil', 0),
 (2, '2024/2025', 'Genap',  0),
@@ -632,7 +427,6 @@ INSERT INTO `tahun_akademik` (`id_ta`, `tahun_ajaran`, `semester`, `status_aktif
 (4, '2025/2026', 'Genap',  0),
 (5, '2026/2027', 'Ganjil', 1);
 
--- 5.4 Bidang Keahlian KBK (6 baris)
 INSERT INTO `bidang_keahlian_kbk` (`id_kbk`, `nama_kbk`, `deskripsi_kbk`) VALUES
 (1, 'Rekayasa Perangkat Lunak & Web',           'Pengembangan aplikasi web, mobile, arsitektur perangkat lunak, dan DevOps.'),
 (2, 'Kecerdasan Buatan & Sains Data',           'Machine learning, deep learning, computer vision, NLP, dan analitik data.'),
@@ -641,7 +435,6 @@ INSERT INTO `bidang_keahlian_kbk` (`id_kbk`, `nama_kbk`, `deskripsi_kbk`) VALUES
 (5, 'Sistem Informasi & Basis Data',            'Perancangan sistem informasi enterprise, data warehouse, dan tata kelola TI.'),
 (6, 'Desain Interaksi & Gim Edukasi',           'UI/UX research, desain produk digital, prototyping, dan pengembangan game edukatif.');
 
--- 5.5 Kategori Lomba (6 baris)
 INSERT INTO `kategori_lomba` (`id_kategori`, `nama_kategori`, `keterangan`) VALUES
 (1, 'Pengembangan Perangkat Lunak', 'Kompetisi pembuatan aplikasi web, mobile, dan solusi perangkat lunak inovatif.'),
 (2, 'Data Mining & Kecerdasan Buatan', 'Kompetisi pemodelan AI, analitik data, dan machine learning.'),
@@ -650,7 +443,6 @@ INSERT INTO `kategori_lomba` (`id_kategori`, `nama_kategori`, `keterangan`) VALU
 (5, 'Inovasi Media Pembelajaran & KTI', 'Lomba media pembelajaran digital berbasis TIK dan karya tulis ilmiah.'),
 (6, 'Pengembangan Gim Edukasi', 'Kompetisi pembuatan game interaktif dan serius untuk pembelajaran.');
 
--- 5.6 Tingkat Lomba (5 baris) — urut dari wilayah paling sempit ke paling luas
 INSERT INTO `tingkat_lomba` (`id_tingkat`, `nama_tingkat`, `bobot_poin_dasar`) VALUES
 (1, 'Internal (Program Studi)',             10),
 (2, 'Lokal (Fakultas / Universitas)',       20),
@@ -658,7 +450,6 @@ INSERT INTO `tingkat_lomba` (`id_tingkat`, `nama_tingkat`, `bobot_poin_dasar`) V
 (4, 'Nasional',                             60),
 (5, 'Internasional',                        100);
 
--- 5.7 Kategori Peringkat (6 baris)
 INSERT INTO `kategori_peringkat` (`id_peringkat`, `nama_peringkat`, `keterangan_peringkat`) VALUES
 (1, 'Juara 1',              'Peringkat pertama terbaik pada kategori lomba.'),
 (2, 'Juara 2',              'Peringkat kedua pada kategori lomba.'),
@@ -667,7 +458,6 @@ INSERT INTO `kategori_peringkat` (`id_peringkat`, `nama_peringkat`, `keterangan_
 (5, 'Finalis',              'Lolos babak final nasional/internasional.'),
 (6, 'Peserta',              'Delegasi peserta resmi yang menyelesaikan kompetisi.');
 
--- 5.8 Dosen (8 baris: 7 aktif, 1 nonaktif)
 INSERT INTO `dosen` (`nidn`, `nip`, `gelar_depan`, `nama_lengkap`, `gelar_belakang`, `email`, `password`, `no_hp`, `status_aktif`) VALUES
 ('0412058801', '198805122015041001', 'Dr.',  'Budi Santoso',   'M.Kom.',  'budi.santoso@upi.edu',  '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '081234560001', 1),
 ('0418099002', '199009182018032002', NULL,   'Sari Wahyuni',   'M.T.',    'sari.wahyuni@upi.edu',  '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '081234560002', 1),
@@ -678,7 +468,6 @@ INSERT INTO `dosen` (`nidn`, `nip`, `gelar_depan`, `nama_lengkap`, `gelar_belaka
 ('0409129107', '199112092021011007', NULL,   'Fajar Nugroho',  'M.T.',    'fajar.nugroho@upi.edu', '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '081234560007', 1),
 ('0417068408', '198406172012122008', 'Dr.',  'Ratna Permata',  'M.Kom.',  'ratna.permata@upi.edu', '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '081234560008', 0);
 
--- 5.9 Mahasiswa (20 baris: mayoritas PIK + prodi mitra lintas prodi & angkatan)
 INSERT INTO `mahasiswa` (`nim`, `kode_prodi`, `nama_depan`, `nama_belakang`, `angkatan`, `email`, `password`, `no_hp`) VALUES
 ('2201001', 'PIK',   'Ahmad',   'Fauzi',     2022, 'ahmad.fauzi@upi.edu',     '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '085611110001'),
 ('2201002', 'PIK',   'Nadia',   'Putri',     2022, 'nadia.putri@upi.edu',     '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '085611110002'),
@@ -701,7 +490,6 @@ INSERT INTO `mahasiswa` (`nim`, `kode_prodi`, `nama_depan`, `nama_belakang`, `an
 ('2304001', 'PFIS',  'Clara',   'Sinta',     2023, 'clara.sinta@upi.edu',     '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '085611110019'),
 ('2401013', 'PIK',   'Daffa',   'Alfarizi',  2024, 'daffa.alfarizi@upi.edu',  '$2y$10$uON2qtVjD/eBECtWMe6QTObL1KvIMrR/7teW1IY3w3LAANg9ULUzS', '085611110020');
 
--- 5.10 Keahlian Dosen (14 baris)
 INSERT INTO `keahlian_dosen` (`nidn`, `id_kbk`, `tingkat_fokus`) VALUES
 ('0412058801', 1, 'Utama'),
 ('0412058801', 5, 'Pendukung'),
@@ -718,7 +506,6 @@ INSERT INTO `keahlian_dosen` (`nidn`, `id_kbk`, `tingkat_fokus`) VALUES
 ('0409129107', 3, 'Pendukung'),
 ('0409129107', 5, 'Utama');
 
--- 5.11 Riwayat Penelitian Dosen (10 baris)
 INSERT INTO `riwayat_penelitian` (`id_penelitian`, `nidn`, `judul_penelitian`, `tahun`, `bidang_fokus`) VALUES
 (1,  '0412058801', 'Arsitektur Microservices untuk Sistem Pembelajaran Adaptif', 2024, 'Rekayasa Perangkat Lunak & Web'),
 (2,  '0412058801', 'Pengujian Otomatisasi Web Berbasis Model Pada Aplikasi Akademik', 2025, 'Rekayasa Perangkat Lunak & Web'),
@@ -731,7 +518,6 @@ INSERT INTO `riwayat_penelitian` (`id_penelitian`, `nidn`, `judul_penelitian`, `
 (9,  '0429088706', 'Computer Vision untuk Pengenalan Bahasa Isyarat Pembelajaran Inklusif', 2025, 'Kecerdasan Buatan & Sains Data'),
 (10, '0409129107', 'Integrasi Data Warehouse Kinerja Prestasi Mahasiswa Perguruan Tinggi', 2024, 'Sistem Informasi & Basis Data');
 
--- 5.12 Riwayat Pengabdian Dosen (8 baris)
 INSERT INTO `riwayat_pengabdian` (`id_pengabdian`, `nidn`, `judul_pengabdian`, `tahun`, `mitra_lokasi`) VALUES
 (1, '0412058801', 'Pelatihan Pengembangan Aplikasi Web Modern bagi Guru SMK Bandung', 2024, 'MGMP RPL Kota Bandung'),
 (2, '0418099002', 'Workshop Literasi Data & AI untuk Guru Informatika Jawa Barat', 2025, 'SMA Negeri 3 Bandung'),
@@ -742,7 +528,6 @@ INSERT INTO `riwayat_pengabdian` (`id_pengabdian`, `nidn`, `judul_pengabdian`, `
 (7, '0409129107', 'Pelatihan Basis Data dan Dashboard Sekolah Menengah Kejuruan', 2024, 'SMK Telkom Bandung'),
 (8, '0405078904', 'Lokakarya Desain UI/UX Aplikasi Edukasi bagi Siswa SMA', 2025, 'SMA Labschool UPI');
 
--- 5.13 Riwayat Bimbingan Lampau (10 baris)
 INSERT INTO `riwayat_bimbingan_lampau` (`id_riwayat`, `nidn`, `nama_lomba`, `tahun`, `capaian_prestasi`) VALUES
 (1,  '0412058801', 'GEMASTIK XVI - Pengembangan Perangkat Lunak', 2023, 'Juara 2 Nasional'),
 (2,  '0412058801', 'LIDM - Inovasi Teknologi Digital Pendidikan', 2024, 'Juara 1 Nasional'),
@@ -755,7 +540,7 @@ INSERT INTO `riwayat_bimbingan_lampau` (`id_riwayat`, `nidn`, `nama_lomba`, `tah
 (9,  '0429088706', 'ASEAN AI Innovation Challenge', 2025, 'Juara 2 Internasional'),
 (10, '0409129107', 'Compfest UI - Business IT Case', 2024, 'Finalis Nasional');
 
--- 5.14 Kuota Bimbingan Dosen (diinisialisasi 0; trigger akan mengisi otomatis saat transaksi seed)
+-- Kuota Bimbingan Dosen diset sesuai kondisi tim aktif di TA 5 (0412058801=1, 0418099002=3, 0423118503=1)
 INSERT INTO `kuota_bimbingan_dosen` (`nidn`, `id_ta`, `kuota_maksimal`, `kuota_terpakai`) VALUES
 ('0412058801', 4, 3, 0),
 ('0418099002', 4, 3, 0),
@@ -764,15 +549,14 @@ INSERT INTO `kuota_bimbingan_dosen` (`nidn`, `id_ta`, `kuota_maksimal`, `kuota_t
 ('0414039205', 4, 3, 0),
 ('0429088706', 4, 3, 0),
 ('0409129107', 4, 3, 0),
-('0412058801', 5, 3, 0),
-('0418099002', 5, 3, 0),
-('0423118503', 5, 3, 0),
+('0412058801', 5, 3, 1),
+('0418099002', 5, 3, 3),
+('0423118503', 5, 3, 1),
 ('0405078904', 5, 3, 0),
 ('0414039205', 5, 3, 0),
 ('0429088706', 5, 3, 0),
 ('0409129107', 5, 3, 0);
 
--- 5.15 Info Lomba (8 baris: Rekomendasi Admin & Mandiri Mahasiswa)
 INSERT INTO `info_lomba` (`id_lomba`, `id_admin`, `id_tingkat`, `nama_lomba`, `penyelenggara`, `sumber_info`, `estimasi_poin_siak`, `tanggal_mulai`, `tanggal_selesai`, `tautan_info`) VALUES
 (1, 1,    4, 'GEMASTIK XVIII - Pengembangan Perangkat Lunak',  'Belmawa Kemdiktisaintek', 'Rekomendasi Admin', 60,   '2026-06-01', '2026-10-15', 'https://gemastik.kemdikbud.go.id'),
 (2, 1,    4, 'GEMASTIK XVIII - Penambangan Data & AI',         'Belmawa Kemdiktisaintek', 'Rekomendasi Admin', 60,   '2026-06-01', '2026-10-15', 'https://gemastik.kemdikbud.go.id'),
@@ -783,7 +567,6 @@ INSERT INTO `info_lomba` (`id_lomba`, `id_admin`, `id_tingkat`, `nama_lomba`, `p
 (7, NULL, 4, 'Hackathon EdTech Nasional 2026',                  'Komunitas EdTech ID',    'Mandiri Mahasiswa', NULL, '2026-09-01', '2026-11-25', 'https://edtechhack.id'),
 (8, NULL, 2, 'UPI Innovation & Smart Campus Fair 2026',         'Direktorat Kemahasiswaan UPI', 'Mandiri Mahasiswa', NULL, '2026-10-05', '2026-11-30', 'https://kemahasiswaan.upi.edu');
 
--- 5.16 Kategori Info Lomba (10 baris)
 INSERT INTO `kategori_info_lomba` (`id_lomba`, `id_kategori`, `keterangan_subkategori`) VALUES
 (1, 1, 'Divisi Pengembangan Perangkat Lunak'),
 (2, 2, 'Divisi Penambangan Data'),
@@ -796,7 +579,6 @@ INSERT INTO `kategori_info_lomba` (`id_lomba`, `id_kategori`, `keterangan_subkat
 (7, 5, 'EdTech Application Prototype'),
 (8, 1, 'Smart Campus Software Innovation');
 
--- 5.17 Relevansi Lomba terhadap KBK (12 baris)
 INSERT INTO `relevansi_lomba_kbk` (`id_lomba`, `id_kbk`, `bobot_kesesuaian`) VALUES
 (1, 1, 100),
 (1, 5, 75),
@@ -812,48 +594,40 @@ INSERT INTO `relevansi_lomba_kbk` (`id_lomba`, `id_kbk`, `bobot_kesesuaian`) VAL
 (8, 1, 85);
 
 -- ============================================================================
--- 6. SEED DATA TRANSAKSI UTAMA (>= 20 baris per tabel transaksi utama)
---    Mencakup skenario:
---      - Tim 1..20  : Selesai (memiliki laporan_hasil_lomba -> menang & kalah)
---      - Tim 21..25 : Aktif Bimbingan / Pelaksanaan (menguji kuota terpakai & gating surat tugas)
---      - Tim 26..29 : Pendaftaran (Menunggu, Ditolak, Kadaluarsa 3x24 jam, & pengajuan ulang)
+-- 6. SEED DATA TRANSAKSI UTAMA
 -- ============================================================================
 
--- 6.1 Tim Lomba (29 baris)
 INSERT INTO `tim_lomba` (`id_tim`, `id_lomba`, `id_ta`, `nama_tim`, `ide_judul_awal`, `status_tim`, `tanggal_daftar`) VALUES
-(1,  1, 4, 'Pilkom Dev Alpha',       'Platform Microlearning Pemrograman Dasar Berbasis Web',          'Bimbingan',   '2025-12-10'),
-(2,  2, 4, 'DataMinds UPI',          'Prediksi Risiko Putus Studi Siswa SMK Menggunakan XGBoost',       'Bimbingan',   '2025-12-12'),
-(3,  3, 4, 'EduSpark UPI',           'Media Pembelajaran Struktur Data Berbasis WebAR Interaktif',    'Bimbingan',   '2025-12-15'),
-(4,  4, 4, 'PixelCraft Pilkom',      'Redesign Aplikasi Aksesibilitas Belajar untuk Siswa Disleksia',  'Bimbingan',   '2026-01-05'),
-(5,  6, 4, 'CyberGuard UPI',         'Sistem Honeypot Ringan untuk Deteksi Serangan SSH Kampus',      'Bimbingan',   '2026-01-08'),
-(6,  1, 4, 'CodeCrafters UPI',       'Sistem Manajemen Laboratorium Komputer Sekolah Terpadu',        'Bimbingan',   '2026-01-12'),
-(7,  2, 4, 'NeuralBumi UPI',         'Klasifikasi Sampah Kampus Cerdas dengan Computer Vision',        'Bimbingan',   '2026-01-15'),
-(8,  3, 4, 'GamiLearn Studio',       'Gim Edukasi Logika Algoritma untuk Siswa SMP',                  'Bimbingan',   '2026-01-20'),
-(9,  4, 4, 'SyncUI Team',            'Purwarupa Aplikasi Kolaborasi Guru dan Orang Tua Inklusif',      'Bimbingan',   '2026-01-25'),
-(10, 5, 4, 'AlgoKnights UPI',        'Optimasi Rute Distribusi Logistik Bencana Berbasis Graf',        'Bimbingan',   '2026-02-01'),
-(11, 6, 4, 'SecOps Isola',           'Automasi Audit Kerentanan Aplikasi Web Kampus',                 'Bimbingan',   '2026-02-05'),
-(12, 1, 4, 'Isola CloudWorks',       'Aplikasi Pelaporan Prestasi Mahasiswa Terintegrasi SIAK',       'Bimbingan',   '2026-02-10'),
-(13, 2, 5, 'VisionEdu Lab',          'Deteksi Fokus Siswa pada Pembelajaran Daring Real-Time',         'Bimbingan',   '2026-07-02'),
-(14, 3, 5, 'ArTech Pilkom',          'Simulasi Jaringan Komputer 3D Berbasis Browser untuk SMK',       'Bimbingan',   '2026-07-05'),
-(15, 1, 5, 'NexaCode UPI',           'Asisten Koding Interaktif Bahasa Indonesia bagi Pemula',         'Bimbingan',   '2026-07-08'),
-(16, 4, 5, 'KaryaUX Pilkom',         'Desain Sistem Layanan Konseling Akademik Mahasiswa Berkelanjutan', 'Bimbingan',  '2026-07-10'),
-(17, 6, 5, 'PacketShield UPI',       'Analisis Lalu Lintas Anomali DNS Menggunakan Machine Learning',  'Bimbingan',   '2026-07-14'),
-(18, 2, 5, 'StatPulse UPI',          'Pemodelan Prediktif Daya Serap Lulusan Bidang TIK',            'Bimbingan',   '2026-07-18'),
-(19, 3, 5, 'MediaKita UPI',          'Modul Interaktif Pemrograman Python Berbasis Gamifikasi',        'Bimbingan',   '2026-07-20'),
-(20, 5, 5, 'GraphBuilders UPI',      'Penjadwalan Ujian Bebas Bentrok Berbasis Pewarnaan Graf',      'Bimbingan',   '2026-07-22'),
--- Tim 21..25: Aktif Bimbingan / Pelaksanaan di TA 2026/2027 Ganjil (id_ta = 5)
+(1,  1, 4, 'Pilkom Dev Alpha',       'Platform Microlearning Pemrograman Dasar Berbasis Web',          'Selesai',     '2025-12-10'),
+(2,  2, 4, 'DataMinds UPI',          'Prediksi Risiko Putus Studi Siswa SMK Menggunakan XGBoost',       'Selesai',     '2025-12-12'),
+(3,  3, 4, 'EduSpark UPI',           'Media Pembelajaran Struktur Data Berbasis WebAR Interaktif',    'Selesai',     '2025-12-15'),
+(4,  4, 4, 'PixelCraft Pilkom',      'Redesign Aplikasi Aksesibilitas Belajar untuk Siswa Disleksia',  'Selesai',     '2026-01-05'),
+(5,  6, 4, 'CyberGuard UPI',         'Sistem Honeypot Ringan untuk Deteksi Serangan SSH Kampus',      'Selesai',     '2026-01-08'),
+(6,  1, 4, 'CodeCrafters UPI',       'Sistem Manajemen Laboratorium Komputer Sekolah Terpadu',        'Selesai',     '2026-01-12'),
+(7,  2, 4, 'NeuralBumi UPI',         'Klasifikasi Sampah Kampus Cerdas dengan Computer Vision',        'Selesai',     '2026-01-15'),
+(8,  3, 4, 'GamiLearn Studio',       'Gim Edukasi Logika Algoritma untuk Siswa SMP',                  'Selesai',     '2026-01-20'),
+(9,  4, 4, 'SyncUI Team',            'Purwarupa Aplikasi Kolaborasi Guru dan Orang Tua Inklusif',      'Selesai',     '2026-01-25'),
+(10, 5, 4, 'AlgoKnights UPI',        'Optimasi Rute Distribusi Logistik Bencana Berbasis Graf',        'Selesai',     '2026-02-01'),
+(11, 6, 4, 'SecOps Isola',           'Automasi Audit Kerentanan Aplikasi Web Kampus',                 'Selesai',     '2026-02-05'),
+(12, 1, 4, 'Isola CloudWorks',       'Aplikasi Pelaporan Prestasi Mahasiswa Terintegrasi SIAK',       'Selesai',     '2026-02-10'),
+(13, 2, 5, 'VisionEdu Lab',          'Deteksi Fokus Siswa pada Pembelajaran Daring Real-Time',         'Selesai',     '2026-07-02'),
+(14, 3, 5, 'ArTech Pilkom',          'Simulasi Jaringan Komputer 3D Berbasis Browser untuk SMK',       'Selesai',     '2026-07-05'),
+(15, 1, 5, 'NexaCode UPI',           'Asisten Koding Interaktif Bahasa Indonesia bagi Pemula',         'Selesai',     '2026-07-08'),
+(16, 4, 5, 'KaryaUX Pilkom',         'Desain Sistem Layanan Konseling Akademik Mahasiswa Berkelanjutan', 'Selesai',    '2026-07-10'),
+(17, 6, 5, 'PacketShield UPI',       'Analisis Lalu Lintas Anomali DNS Menggunakan Machine Learning',  'Selesai',     '2026-07-14'),
+(18, 2, 5, 'StatPulse UPI',          'Pemodelan Prediktif Daya Serap Lulusan Bidang TIK',            'Selesai',     '2026-07-18'),
+(19, 3, 5, 'MediaKita UPI',          'Modul Interaktif Pemrograman Python Berbasis Gamifikasi',        'Selesai',     '2026-07-20'),
+(20, 5, 5, 'GraphBuilders UPI',      'Penjadwalan Ujian Bebas Bentrok Berbasis Pewarnaan Graf',      'Selesai',     '2026-07-22'),
 (21, 1, 5, 'SmartLab Pilkom',        'Sistem Monitoring Kehadiran & Praktikum Berbasis QR Dinamis',    'Bimbingan',   '2026-09-01'),
 (22, 2, 5, 'AI-Tutor UPI',           'Chatbot Evaluasi Pemahaman Algoritma Mahasiswa Tingkat Awal',    'Pelaksanaan', '2026-09-03'),
 (23, 2, 5, 'DataVision Pilkom',      'Analisis Sentimen Kurikulum Merdeka Bidang Informatika',         'Bimbingan',   '2026-09-06'),
 (24, 7, 5, 'EdTech Pioneers',        'Platform Asesmen Diagnostik Literasi Digital Siswa SMA',         'Bimbingan',   '2026-09-10'),
 (25, 6, 5, 'ZeroTrust UPI',          'Simulasi Pertahanan Serangan Phishing untuk Civitas Kampus',     'Pelaksanaan', '2026-09-12'),
--- Tim 26..29: Tahap Pendaftaran (Menunggu, Ditolak, Kadaluarsa 3x24 Jam, & Pengajuan Ulang)
 (26, 7, 5, 'InovasiKampus Tim',      'Aplikasi Bank Soal Adaptif Berbasis Taksonomi Bloom',            'Pendaftaran', '2026-12-08'),
 (27, 8, 5, 'SmartCampus Pilkom',     'Peta Interaktif Aksesibilitas Gedung Kampus UPI Bumi Siliwangi', 'Pendaftaran', '2026-12-02'),
 (28, 3, 5, 'Lumina EduTeam',         'Media Pembelajaran Basis Data Relasional Berbasis Visualisasi',  'Pendaftaran', '2026-12-04'),
 (29, 4, 5, 'UXplorers UPI',          'Prototipe Portal Beasiswa dan Kompetisi Mahasiswa Terpadu',     'Pendaftaran', '2026-12-07');
 
--- 6.2 Anggota Tim Lomba (59 baris: setiap Ketua berasal dari PIK, anggota lintas prodi/angkatan)
 INSERT INTO `anggota_tim_lomba` (`nim`, `id_tim`, `peran_anggota`, `status_konfirmasi`) VALUES
 ('2201001', 1,  'Ketua',   'Bergabung'), ('2202001', 1,  'Anggota', 'Bergabung'), ('2301003', 1,  'Anggota', 'Bergabung'),
 ('2201002', 2,  'Ketua',   'Bergabung'), ('2302002', 2,  'Anggota', 'Bergabung'),
@@ -875,47 +649,51 @@ INSERT INTO `anggota_tim_lomba` (`nim`, `id_tim`, `peran_anggota`, `status_konfi
 ('2201001', 18, 'Ketua',   'Bergabung'), ('2203001', 18, 'Anggota', 'Bergabung'),
 ('2401006', 19, 'Ketua',   'Bergabung'), ('2501010', 19, 'Anggota', 'Bergabung'),
 ('2401013', 20, 'Ketua',   'Bergabung'), ('2302002', 20, 'Anggota', 'Bergabung'),
--- Tim 21..25 (Aktif)
 ('2301003', 21, 'Ketua',   'Bergabung'), ('2405001', 21, 'Anggota', 'Bergabung'),
 ('2301004', 22, 'Ketua',   'Bergabung'), ('2302002', 22, 'Anggota', 'Bergabung'),
 ('2401005', 23, 'Ketua',   'Bergabung'), ('2401012', 23, 'Anggota', 'Bergabung'),
 ('2401006', 24, 'Ketua',   'Bergabung'), ('2304001', 24, 'Anggota', 'Bergabung'),
 ('2301011', 25, 'Ketua',   'Bergabung'), ('2406001', 25, 'Anggota', 'Bergabung'),
--- Tim 26..29 (Pendaftaran)
 ('2501009', 26, 'Ketua',   'Bergabung'), ('2501010', 26, 'Anggota', 'Bergabung'),
 ('2401013', 27, 'Ketua',   'Bergabung'), ('2405001', 27, 'Anggota', 'Menunggu'),
 ('2401012', 28, 'Ketua',   'Bergabung'), ('2301007', 28, 'Anggota', 'Bergabung'),
 ('2201002', 29, 'Ketua',   'Bergabung'), ('2305002', 29, 'Anggota', 'Bergabung');
 
--- 6.3 Pengajuan Pembimbing Tim 1..20 (TA 4 & TA 5 yang sudah selesai)
---     Disisipkan sebagai 'Menunggu' lalu di-UPDATE ke 'Disetujui' agar trigger trg_kurangi_kuota_approve aktif
 INSERT INTO `pengajuan_pembimbing` (`id_pengajuan`, `id_tim`, `nidn`, `id_pengajuan_sebelumnya`, `waktu_pengajuan`, `batas_waktu_respon`, `status_pengajuan`) VALUES
-(1,  1,  '0412058801', NULL, '2025-12-11 09:00:00', '2025-12-14 09:00:00', 'Menunggu'),
-(2,  2,  '0418099002', NULL, '2025-12-13 10:00:00', '2025-12-16 10:00:00', 'Menunggu'),
-(3,  3,  '0405078904', NULL, '2025-12-16 08:30:00', '2025-12-19 08:30:00', 'Menunggu'),
-(4,  4,  '0414039205', NULL, '2026-01-06 11:00:00', '2026-01-09 11:00:00', 'Menunggu'),
-(5,  5,  '0423118503', NULL, '2026-01-09 13:00:00', '2026-01-12 13:00:00', 'Menunggu'),
-(6,  6,  '0412058801', NULL, '2026-01-13 09:15:00', '2026-01-16 09:15:00', 'Menunggu'),
-(7,  7,  '0429088706', NULL, '2026-01-16 14:00:00', '2026-01-19 14:00:00', 'Menunggu'),
-(8,  8,  '0405078904', NULL, '2026-01-21 10:00:00', '2026-01-24 10:00:00', 'Menunggu'),
-(9,  9,  '0414039205', NULL, '2026-01-26 15:00:00', '2026-01-29 15:00:00', 'Menunggu'),
-(10, 10, '0409129107', NULL, '2026-02-02 09:30:00', '2026-02-05 09:30:00', 'Menunggu'),
-(11, 11, '0423118503', NULL, '2026-02-06 11:00:00', '2026-02-09 11:00:00', 'Menunggu'),
-(12, 12, '0412058801', NULL, '2026-02-11 08:45:00', '2026-02-14 08:45:00', 'Menunggu'),
-(13, 13, '0429088706', NULL, '2026-07-03 09:00:00', '2026-07-06 09:00:00', 'Menunggu'),
-(14, 14, '0405078904', NULL, '2026-07-06 10:00:00', '2026-07-09 10:00:00', 'Menunggu'),
-(15, 15, '0412058801', NULL, '2026-07-09 11:00:00', '2026-07-12 11:00:00', 'Menunggu'),
-(16, 16, '0414039205', NULL, '2026-07-11 13:00:00', '2026-07-14 13:00:00', 'Menunggu'),
-(17, 17, '0423118503', NULL, '2026-07-15 10:30:00', '2026-07-18 10:30:00', 'Menunggu'),
-(18, 18, '0418099002', NULL, '2026-07-19 09:00:00', '2026-07-22 09:00:00', 'Menunggu'),
-(19, 19, '0405078904', NULL, '2026-07-21 14:00:00', '2026-07-24 14:00:00', 'Menunggu'),
-(20, 20, '0409129107', NULL, '2026-07-23 16:00:00', '2026-07-26 16:00:00', 'Menunggu');
+(1,  1,  '0412058801', NULL, '2025-12-11 09:00:00', '2025-12-14 09:00:00', 'Disetujui'),
+(2,  2,  '0418099002', NULL, '2025-12-13 10:00:00', '2025-12-16 10:00:00', 'Disetujui'),
+(3,  3,  '0405078904', NULL, '2025-12-16 08:30:00', '2025-12-19 08:30:00', 'Disetujui'),
+(4,  4,  '0414039205', NULL, '2026-01-06 11:00:00', '2026-01-09 11:00:00', 'Disetujui'),
+(5,  5,  '0423118503', NULL, '2026-01-09 13:00:00', '2026-01-12 13:00:00', 'Disetujui'),
+(6,  6,  '0412058801', NULL, '2026-01-13 09:15:00', '2026-01-16 09:15:00', 'Disetujui'),
+(7,  7,  '0429088706', NULL, '2026-01-16 14:00:00', '2026-01-19 14:00:00', 'Disetujui'),
+(8,  8,  '0405078904', NULL, '2026-01-21 10:00:00', '2026-01-24 10:00:00', 'Disetujui'),
+(9,  9,  '0414039205', NULL, '2026-01-26 15:00:00', '2026-01-29 15:00:00', 'Disetujui'),
+(10, 10, '0409129107', NULL, '2026-02-02 09:30:00', '2026-02-05 09:30:00', 'Disetujui'),
+(11, 11, '0423118503', NULL, '2026-02-06 11:00:00', '2026-02-09 11:00:00', 'Disetujui'),
+(12, 12, '0412058801', NULL, '2026-02-11 08:45:00', '2026-02-14 08:45:00', 'Disetujui'),
+(13, 13, '0429088706', NULL, '2026-07-03 09:00:00', '2026-07-06 09:00:00', 'Disetujui'),
+(14, 14, '0405078904', NULL, '2026-07-06 10:00:00', '2026-07-09 10:00:00', 'Disetujui'),
+(15, 15, '0412058801', NULL, '2026-07-09 11:00:00', '2026-07-12 11:00:00', 'Disetujui'),
+(16, 16, '0414039205', NULL, '2026-07-11 13:00:00', '2026-07-14 13:00:00', 'Disetujui'),
+(17, 17, '0423118503', NULL, '2026-07-15 10:30:00', '2026-07-18 10:30:00', 'Disetujui'),
+(18, 18, '0418099002', NULL, '2026-07-19 09:00:00', '2026-07-22 09:00:00', 'Disetujui'),
+(19, 19, '0405078904', NULL, '2026-07-21 14:00:00', '2026-07-24 14:00:00', 'Disetujui'),
+(20, 20, '0409129107', NULL, '2026-07-23 16:00:00', '2026-07-26 16:00:00', 'Disetujui'),
+(21, 21, '0414039205', NULL, '2026-09-01 09:00:00', '2026-09-04 09:00:00', 'Ditolak'),
+(22, 21, '0412058801', 21,   '2026-09-02 10:00:00', '2026-09-05 10:00:00', 'Disetujui'),
+(23, 22, '0418099002', NULL, '2026-09-03 08:00:00', '2026-09-06 08:00:00', 'Disetujui'),
+(24, 23, '0418099002', NULL, '2026-09-06 10:00:00', '2026-09-09 10:00:00', 'Disetujui'),
+(25, 24, '0418099002', NULL, '2026-09-10 11:00:00', '2026-09-13 11:00:00', 'Disetujui'),
+(26, 25, '0423118503', NULL, '2026-09-12 09:30:00', '2026-09-15 09:30:00', 'Disetujui'),
+(27, 26, '0405078904', NULL, '2026-12-08 10:00:00', '2026-12-11 10:00:00', 'Menunggu'),
+(28, 27, '0414039205', NULL, '2026-12-02 08:00:00', '2026-12-05 08:00:00', 'Kadaluarsa'),
+(29, 27, '0412058801', 28,   '2026-12-07 14:00:00', '2026-12-10 14:00:00', 'Menunggu'),
+(30, 28, '0409129107', NULL, '2026-12-04 09:00:00', '2026-12-07 09:00:00', 'Ditolak'),
+(31, 28, '0405078904', 30,   '2026-12-08 09:00:00', '2026-12-11 09:00:00', 'Menunggu'),
+(32, 29, '0429088706', NULL, '2026-12-03 10:00:00', '2026-12-06 10:00:00', 'Kadaluarsa'),
+(33, 29, '0414039205', 32,   '2026-12-06 11:00:00', '2026-12-09 11:00:00', 'Menunggu');
 
-UPDATE `pengajuan_pembimbing`
-SET `status_pengajuan` = 'Disetujui'
-WHERE `id_pengajuan` BETWEEN 1 AND 20;
-
--- 6.4 Laporan Hasil Lomba (20 baris untuk Tim 1..20 -> trg_kembalikan_kuota_selesai otomatis mengembalikan kuota & mengubah status_tim = 'Selesai')
 INSERT INTO `laporan_hasil_lomba` (`id_laporan`, `id_tim`, `id_peringkat`, `peringkat_kustom`, `status_menang`, `tautan_karya`, `tanggal_lapor`, `status_verifikasi_admin`) VALUES
 (1,  1,  1, NULL,                  1, 'https://github.com/pilkom-upi/microlearning-web',   '2026-03-10 10:00:00', 'Terverifikasi'),
 (2,  2,  2, NULL,                  1, 'https://github.com/pilkom-upi/smk-dropout-xgboost', '2026-03-12 11:00:00', 'Terverifikasi'),
@@ -938,44 +716,12 @@ INSERT INTO `laporan_hasil_lomba` (`id_laporan`, `id_tim`, `id_peringkat`, `peri
 (19, 19, 2, NULL,                  1, 'https://github.com/pilkom-upi/mediakita-python',    '2026-10-16 10:00:00', 'Revisi'),
 (20, 20, 5, NULL,                  0, 'https://github.com/pilkom-upi/graphbuilders-exam',  '2026-10-20 14:30:00', 'Terverifikasi');
 
--- 6.5 Pengajuan Pembimbing Tim 21..29 (Aktif & Pendaftaran/Ditolak/Kadaluarsa/Ulang)
---     Total baris pengajuan_pembimbing = 33 baris (>= 20)
-INSERT INTO `pengajuan_pembimbing` (`id_pengajuan`, `id_tim`, `nidn`, `id_pengajuan_sebelumnya`, `waktu_pengajuan`, `batas_waktu_respon`, `status_pengajuan`) VALUES
--- Skenario ditolak & pengajuan ulang untuk Tim 21
-(21, 21, '0414039205', NULL, '2026-09-01 09:00:00', '2026-09-04 09:00:00', 'Ditolak'),
-(22, 21, '0412058801', 21,   '2026-09-02 10:00:00', '2026-09-05 10:00:00', 'Menunggu'),
--- Tim 22, 23, 24: Dibimbing oleh 0418099002 (kuota menjadi 3/3 PENUH di TA 5)
-(23, 22, '0418099002', NULL, '2026-09-03 08:00:00', '2026-09-06 08:00:00', 'Menunggu'),
-(24, 23, '0418099002', NULL, '2026-09-06 10:00:00', '2026-09-09 10:00:00', 'Menunggu'),
-(25, 24, '0418099002', NULL, '2026-09-10 11:00:00', '2026-09-13 11:00:00', 'Menunggu'),
--- Tim 25: Dibimbing oleh 0423118503 (kuota menjadi 1/3 di TA 5)
-(26, 25, '0423118503', NULL, '2026-09-12 09:30:00', '2026-09-15 09:30:00', 'Menunggu'),
--- Tim 26: Pengajuan aktif Menunggu (belum lewat 72 jam dari 2026-12-09 13:00)
-(27, 26, '0405078904', NULL, '2026-12-08 10:00:00', '2026-12-11 10:00:00', 'Menunggu'),
--- Tim 27: Kadaluarsa 3x24 jam -> pengajuan ulang tertaut id_pengajuan_sebelumnya = 28
-(28, 27, '0414039205', NULL, '2026-12-02 08:00:00', '2026-12-05 08:00:00', 'Kadaluarsa'),
-(29, 27, '0412058801', 28,   '2026-12-07 14:00:00', '2026-12-10 14:00:00', 'Menunggu'),
--- Tim 28: Ditolak dosen -> pengajuan ulang tertaut id_pengajuan_sebelumnya = 30
-(30, 28, '0409129107', NULL, '2026-12-04 09:00:00', '2026-12-07 09:00:00', 'Ditolak'),
-(31, 28, '0405078904', 30,   '2026-12-08 09:00:00', '2026-12-11 09:00:00', 'Menunggu'),
--- Tim 29: Kadaluarsa 3x24 jam (siap ajukan ulang oleh mahasiswa di UI) & contoh waiting hampir expired
-(32, 29, '0429088706', NULL, '2026-12-03 10:00:00', '2026-12-06 10:00:00', 'Kadaluarsa'),
--- Contoh pengajuan yang baru saja melewati batas waktu 72 jam (masih Menunggu di DB untuk uji auto-expire PHP)
-(33, 29, '0414039205', 32,   '2026-12-06 11:00:00', '2026-12-09 11:00:00', 'Menunggu');
-
--- Setujui pengajuan untuk Tim 21..25 (trigger menambah kuota_terpakai menjadi: 0412058801=1, 0418099002=3, 0423118503=1)
-UPDATE `pengajuan_pembimbing`
-SET `status_pengajuan` = 'Disetujui'
-WHERE `id_pengajuan` IN (22, 23, 24, 25, 26);
-
--- 6.6 Log Penolakan Pembimbing (4 baris)
 INSERT INTO `log_penolakan_pembimbing` (`id_log_tolak`, `id_pengajuan`, `alasan_penolakan`, `jenis_batal`, `waktu_kejadian`) VALUES
 (1, 21, 'Jadwal bentrok dengan kegiatan penelitian hibah di luar kota pada bulan ini.', 'Ditolak Dosen', '2026-09-01 18:30:00'),
 (2, 28, 'Tidak ada respon dosen pembimbing dalam batas waktu 3x24 jam.',                  'Kadaluarsa 3x24 Jam', '2026-12-05 08:05:00'),
 (3, 30, 'Topik media pembelajaran lebih sesuai dengan KBK Teknologi Pendidikan.',         'Ditolak Dosen', '2026-12-05 11:15:00'),
 (4, 32, 'Tidak ada respon dosen pembimbing dalam batas waktu 3x24 jam.',                  'Kadaluarsa 3x24 Jam', '2026-12-06 10:05:00');
 
--- 6.7 Draf Ide Proposal Berversi (26 baris)
 INSERT INTO `draf_ide_proposal` (`id_draf`, `id_tim`, `judul_draf`, `file_proposal`, `versi_draf`, `tanggal_unggah`) VALUES
 (1,  1,  'Proposal Awal Microlearning Web',                  'uploads/proposal/tim1_v1.pdf',  1, '2025-12-18 10:00:00'),
 (2,  1,  'Revisi 1 Proposal Microlearning Web',              'uploads/proposal/tim1_v2.pdf',  2, '2025-12-26 14:00:00'),
@@ -1004,7 +750,6 @@ INSERT INTO `draf_ide_proposal` (`id_draf`, `id_tim`, `judul_draf`, `file_propos
 (25, 22, 'Proposal AI-Tutor Evaluasi Algoritma',             'uploads/proposal/tim22_v1.pdf', 1, '2026-09-12 09:00:00'),
 (26, 23, 'Proposal DataVision Sentimen Kurikulum v1',        'uploads/proposal/tim23_v1.pdf', 1, '2026-09-18 11:00:00');
 
--- 6.8 Judul Final Lomba (24 baris: Tim 1..22 & 25 ACC=1; Tim 23 & 24 ACC=0 untuk uji gating Surat Tugas)
 INSERT INTO `judul_final_lomba` (`id_judul_final`, `id_tim`, `judul_fix`, `abstrak_singkat`, `tanggal_penetapan`, `status_acc_dosbing`) VALUES
 (1,  1,  'CodeMicro: Platform Microlearning Pemrograman Dasar Adaptif',      'Aplikasi web pembelajaran pemrograman modular.', '2026-01-05', 1),
 (2,  2,  'EduGuard AI: Prediksi Risiko Putus Studi Siswa SMK via XGBoost',   'Model klasifikasi risiko putus sekolah.',      '2026-01-08', 1),
@@ -1031,7 +776,6 @@ INSERT INTO `judul_final_lomba` (`id_judul_final`, `id_tim`, `judul_fix`, `abstr
 (23, 23, 'EduPulse: Analisis Sentimen Implementasi Informatika Kurikulum Merdeka', 'Menunggu review akhir abstrak oleh dosen pembimbing.', '2026-10-15', 0),
 (24, 25, 'PhishGuard: Simulasi Pelatihan Kesadaran Phishing Civitas Kampus', 'Modul simulasi serangan rekayasa sosial.',     '2026-10-05', 1);
 
--- 6.9 Log Bimbingan (25 baris >= 20)
 INSERT INTO `log_bimbingan` (`id_bimbingan`, `id_tim`, `nidn`, `tanggal_bimbingan`, `topik_bahasan`, `catatan_revisi`, `status_validasi`) VALUES
 (1,  1,  '0412058801', '2025-12-20', 'Perumusan masalah & arsitektur sistem microlearning', 'Perjelas alur adaptasi materi per level.', 'Tervalidasi'),
 (2,  1,  '0412058801', '2026-01-04', 'Finalisasi judul dan demo MVP modul 1',               'Siap diajukan ke babak penyisihan.',       'Tervalidasi'),
@@ -1059,7 +803,6 @@ INSERT INTO `log_bimbingan` (`id_bimbingan`, `id_tim`, `nidn`, `tanggal_bimbinga
 (24, 22, '0418099002', '2026-09-20', 'Evaluasi akurasi jawaban chatbot AlgoMentor',         'Batasi halusinasi dengan RAG materi dosen.','Tervalidasi'),
 (25, 25, '0423118503', '2026-10-08', 'Review skenario simulasi email phishing edukatif',     NULL,                                        'Menunggu');
 
--- 6.10 Surat Dispensasi (10 baris)
 INSERT INTO `surat_dispensasi` (`id_dispen`, `id_tim`, `nomor_surat`, `tanggal_izin_mulai`, `tanggal_izin_selesai`, `keperluan`, `status_surat`) VALUES
 (1,  1,  '012/UN40.A3.1/KM/2026', '2026-03-04', '2026-03-07', 'Mengikuti Babak Final GEMASTIK',              'Terbit'),
 (2,  2,  '013/UN40.A3.1/KM/2026', '2026-03-05', '2026-03-08', 'Presentasi Final Penambangan Data',           'Terbit'),
@@ -1072,7 +815,6 @@ INSERT INTO `surat_dispensasi` (`id_dispen`, `id_tim`, `nomor_surat`, `tanggal_i
 (9,  24, NULL,                    '2026-12-16', '2026-12-17', 'Pemaparan Karya Hackathon EdTech Nasional',   'Diajukan'),
 (10, 23, NULL,                    '2026-11-01', '2026-11-01', 'Izin survei lapangan di luar jadwal resmi',   'Ditolak');
 
--- 6.11 Surat Tugas (15 baris: hanya untuk tim dengan judul_final ACC = 1)
 INSERT INTO `surat_tugas` (`id_surat_tugas`, `id_tim`, `id_admin`, `nomor_surat`, `tanggal_terbit`, `file_surat_tugas`, `status_verifikasi`) VALUES
 (1,  1,  1, 'ST-001/UN40.A3.1/2026', '2026-02-20', 'uploads/surat_tugas/st_tim1.pdf',  'Terbit'),
 (2,  2,  1, 'ST-002/UN40.A3.1/2026', '2026-02-22', 'uploads/surat_tugas/st_tim2.pdf',  'Terbit'),
@@ -1090,7 +832,6 @@ INSERT INTO `surat_tugas` (`id_surat_tugas`, `id_tim`, `id_admin`, `nomor_surat`
 (14, 25, 1, 'ST-025/UN40.A3.1/2026', '2026-10-20', 'uploads/surat_tugas/st_tim25.pdf', 'Terbit'),
 (15, 21, NULL, NULL,                 NULL,         NULL,                               'Diajukan');
 
--- 6.12 Sertifikat Lomba (24 baris: minimal 1 untuk setiap laporan Tim 1..20)
 INSERT INTO `sertifikat_lomba` (`id_sertifikat`, `id_laporan`, `nim`, `jenis_sertifikat`, `nomor_sertifikat`, `file_sertifikat`) VALUES
 (1,  1,  '2201001', 'Pemenang', 'CERT/GEM/2026/001', 'uploads/sertifikat/lap1_2201001.pdf'),
 (2,  1,  '2202001', 'Pemenang', 'CERT/GEM/2026/002', 'uploads/sertifikat/lap1_2202001.pdf'),
@@ -1117,7 +858,6 @@ INSERT INTO `sertifikat_lomba` (`id_sertifikat`, `id_laporan`, `nim`, `jenis_ser
 (23, 20, '2401013', 'Peserta',  'CERT/ICPC26/118',   'uploads/sertifikat/lap20_2401013.pdf'),
 (24, 14, '2304001', 'Pemenang', 'CERT/LIDM26/002',   'uploads/sertifikat/lap14_2304001.pdf');
 
--- 6.13 Dokumentasi Karya (22 baris: minimal 1 per laporan Tim 1..20)
 INSERT INTO `dokumentasi_karya` (`id_dokumentasi`, `id_laporan`, `jenis_dokumentasi`, `file_foto`, `keterangan_foto`) VALUES
 (1,  1,  'Foto Penyerahan Hadiah', 'uploads/dokumentasi/dok1_hadiah.jpg',  'Penyerahan piala Juara 1'),
 (2,  1,  'Tangkapan Layar Karya',  'uploads/dokumentasi/dok1_ui.png',      'Tampilan dashboard CodeMicro'),
@@ -1142,7 +882,6 @@ INSERT INTO `dokumentasi_karya` (`id_dokumentasi`, `id_laporan`, `jenis_dokument
 (21, 19, 'Foto Penyerahan Hadiah', 'uploads/dokumentasi/dok19_hadiah.jpg', 'Juara 2 LIDM'),
 (22, 20, 'Foto Kegiatan',          'uploads/dokumentasi/dok20_team.jpg',   'Foto bersama setelah sesi coding');
 
--- 6.14 Rincian Biaya Awal (25 baris >= 20, campuran Pribadi/Tim & Kerjasama Dosen Pembimbing)
 INSERT INTO `rincian_biaya_awal` (`id_biaya`, `id_tim`, `nama_pengeluaran`, `sumber_dana_talangan`, `nominal`, `bukti_struk`, `tanggal_transaksi`) VALUES
 (1,  1,  'Biaya Pendaftaran Lomba & Server Cloud',    'Pribadi/Tim',               350000.00,  'uploads/struk/struk1.jpg',  '2026-01-10'),
 (2,  1,  'Transportasi Kereta Api PP Bandung-Jakarta','Kerjasama Dosen Pembimbing',600000.00,  'uploads/struk/struk2.jpg',  '2026-03-03'),
@@ -1170,7 +909,6 @@ INSERT INTO `rincian_biaya_awal` (`id_biaya`, `id_tim`, `nama_pengeluaran`, `sum
 (24, 24, 'Registrasi Awal Hackathon EdTech',          'Pribadi/Tim',               150000.00,  'uploads/struk/struk24.jpg', '2026-09-15'),
 (25, 25, 'Server Simulasi Lingkungan CTF',            'Pribadi/Tim',               275000.00,  'uploads/struk/struk25.jpg', '2026-10-01');
 
--- 6.15 Klaim Reimbursement (10 baris: khusus tim yang menang status_menang = 1)
 INSERT INTO `klaim_reimbursement` (`id_reimburse`, `id_laporan`, `id_admin`, `total_diajukan`, `total_disetujui`, `status_pencairan`, `tanggal_cair`) VALUES
 (1,  1,  5, 950000.00,  950000.00,  'Cair',      '2026-03-25'),
 (2,  2,  5, 600000.00,  600000.00,  'Cair',      '2026-03-28'),
@@ -1183,7 +921,6 @@ INSERT INTO `klaim_reimbursement` (`id_reimburse`, `id_laporan`, `id_admin`, `to
 (9,  13, 5, 1250000.00, 1200000.00, 'Disetujui', NULL),
 (10, 14, NULL, 1300000.00, NULL,    'Diajukan',  NULL);
 
--- 6.16 Pencairan Apresiasi (10 baris: khusus tim yang menang status_menang = 1)
 INSERT INTO `pencairan_apresiasi` (`id_apresiasi`, `id_laporan`, `id_admin`, `nominal_apresiasi`, `no_rekening_tujuan`, `status_transfer`, `tanggal_transfer`) VALUES
 (1,  1,  5, 2500000.00, 'BRI 0021-01-045678-50-1', 'Terkirim', '2026-03-27'),
 (2,  2,  5, 1750000.00, 'BNI 0887654321',          'Terkirim', '2026-03-30'),
@@ -1195,12 +932,3 @@ INSERT INTO `pencairan_apresiasi` (`id_apresiasi`, `id_laporan`, `id_admin`, `no
 (8,  12, 5, 2500000.00, 'BNI 0887654321',          'Terkirim', '2026-05-27'),
 (9,  13, 5, 1750000.00, 'Mandiri 1300098765432',   'Diproses', NULL),
 (10, 14, NULL, 2500000.00, 'BCA 7770998877',       'Diproses', NULL);
-
--- ============================================================================
--- VERIFIKASI RINGKAS SETELAH IMPORT:
---   - Kuota aktif TA 5 (2026/2027 Ganjil) yang diharapkan:
---       0412058801 (Budi Santoso) : 1 / 3 (sisa 2)
---       0418099002 (Sari Wahyuni) : 3 / 3 (sisa 0 -> terfilter di v_rekomendasi_dosen)
---       0423118503 (Hendra Wijaya): 1 / 3 (sisa 2)
---       Dosen aktif lainnya       : 0 / 3 (sisa 3)
--- ============================================================================
